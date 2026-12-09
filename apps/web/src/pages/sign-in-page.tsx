@@ -3,8 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useAuth } from "@/auth/auth-context";
-import type { Role } from "@/lib/api";
+import { authErrorMessage, useAuth } from "@/auth/auth-context";
+import type { AuthUser, Role } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,13 @@ function dashboardPath(roles: Role[]): string {
   if (roles.includes("ADMIN")) return "/app/admin";
   if (roles.includes("MANAGER")) return "/app/manager";
   return "/app/tenant";
+}
+
+function statusPath(user: AuthUser): string | null {
+  if (user.status === "PENDING") return "/account/pending";
+  if (user.status === "REJECTED") return "/account/rejected";
+  if (user.status === "SUSPENDED") return "/account/suspended";
+  return null;
 }
 
 export function SignInPage() {
@@ -43,9 +50,14 @@ export function SignInPage() {
     setError(null);
     try {
       const user = await login(values.email, values.password);
+      const blocked = statusPath(user);
+      if (blocked) {
+        navigate(blocked);
+        return;
+      }
       navigate(dashboardPath(user.roles));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed");
+      setError(authErrorMessage(err));
     }
   }
 

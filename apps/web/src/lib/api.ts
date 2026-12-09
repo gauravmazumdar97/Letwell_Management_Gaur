@@ -2,10 +2,8 @@ import { mockGetProperty, mockListProperties } from "@/lib/mock-properties";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
-/** Demo mode when forced, or on production builds with no API URL (frontend-only deploy). */
-export const USE_MOCK_API =
-  import.meta.env.VITE_USE_MOCK === "true" ||
-  (import.meta.env.PROD && !import.meta.env.VITE_API_URL);
+/** Mock listings only when explicitly forced. Local/demo always hit the live API. */
+export const USE_MOCK_API = import.meta.env.VITE_USE_MOCK === "true";
 
 export type Role = "TENANT" | "MANAGER" | "ADMIN";
 export type AccountStatus = "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
@@ -16,6 +14,7 @@ export type AuthUser = {
   name: string;
   status: AccountStatus;
   roles: Role[];
+  authSource?: "mysql" | "file";
 };
 
 export class ApiError extends Error {

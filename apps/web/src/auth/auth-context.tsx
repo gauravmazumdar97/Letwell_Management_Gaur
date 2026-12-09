@@ -8,18 +8,14 @@ import {
   type ReactNode,
 } from "react";
 import {
+  api,
+  ApiError,
   type AuthUser,
   type Role,
   getActiveRole,
   setActiveRole,
   setToken,
 } from "@/lib/api";
-import {
-  authenticateDemo,
-  readSessionUser,
-  registerLocalUser,
-  writeSessionUser,
-} from "@/auth/demo-credentials";
 
 type RegisterInput = {
   name: string;
@@ -27,6 +23,7 @@ type RegisterInput = {
   password: string;
   asTenant: boolean;
   asManager: boolean;
+  managerMessage?: string;
 };
 
 type AuthContextValue = {
@@ -34,7 +31,7 @@ type AuthContextValue = {
   loading: boolean;
   activeRole: Role | null;
   login: (email: string, password: string) => Promise<AuthUser>;
-  register: (input: RegisterInput) => Promise<AuthUser>;
+  register: (input: RegisterInput) => Promise<AuthUser | null>;
   logout: () => void;
   refresh: () => Promise<void>;
   selectRole: (role: Role) => void;
@@ -49,7 +46,7 @@ function applyRoleDefaults(user: AuthUser): Role | null {
     setActiveRole(user.roles[0]);
     return user.roles[0];
   }
-  return stored;
+  return stored && user.roles.includes(stored) ? stored : user.roles[0] ?? null;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -58,16 +55,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [activeRole, setActiveRoleState] = useState<Role | null>(getActiveRole());
 
   const refresh = useCallback(async () => {
-    const session = readSessionUser();
-    if (session) {
-      setUser(session);
-      setActiveRoleState(applyRoleDefaults(session));
-      setToken(`local:${session.id}`);
-    } else {
+    const token = localStorage.getItem("letwell_token");
+    if (!token) {
       setUser(null);
-      setToken(null);
+      setLoading(false);
+      return;
     }
-    setLoading(false);
+    try {
+      const data = await api<{ user: AuthUser }>("/api/auth/me");
+      setUser(data.user);
+      setActiveRoleState(applyRoleDefaults(data.user));
+    } catch {
+      setToken(null);
+      setActiveRole(null);
+      setActiveRoleState(null);
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -75,28 +80,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const matched = authenticateDemo(email, password);
-    if (!matched) {
-      throw new Error("Invalid email or password. Use a demo account or register first.");
-    }
-    writeSessionUser(matched);
-    setToken(`local:${matched.id}`);
-    setUser(matched);
-    setActiveRoleState(applyRoleDefaults(matched));
-    return matched;
+    const data = await api<{ token: string; user: AuthUser }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+    setToken(data.token);
+    setUser(data.user);
+    setActiveRoleState(applyRoleDefaults(data.user));
+    return data.user;
   }, []);
 
   const register = useCallback(async (input: RegisterInput) => {
-    const created = registerLocalUser(input);
-    writeSessionUser(created);
-    setToken(`local:${created.id}`);
-    setUser(created);
-    setActiveRoleState(applyRoleDefaults(created));
-    return created;
+    const data = await api<{ user: AuthUser; message: string; token?: string }>(
+      "/api/auth/register",
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    );
+    // File-mode demo accounts are approved immediately and return a session token.
+    if (data.token && data.user.status === "APPROVED") {
+      setToken(data.token);
+      setUser(data.user);
+      setActiveRoleState(applyRoleDefaults(data.user));
+      return data.user;
+    }
+    return null;
   }, []);
 
   const logout = useCallback(() => {
-    writeSessionUser(null);
     setToken(null);
     setActiveRole(null);
     setActiveRoleState(null);
@@ -126,4 +138,21 @@ export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
+}
+
+export function authErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const details = error.details as
+      | { fieldErrors?: Record<string, string[] | undefined> }
+      | null
+      | undefined;
+    const fieldErrors = details?.fieldErrors;
+    if (fieldErrors) {
+      const first = Object.values(fieldErrors).flat().find(Boolean);
+      if (first) return first;
+    }
+    return error.message;
+  }
+  if (error instanceof Error) return error.message;
+  return "Something went wrong";
 }

@@ -1,7 +1,25 @@
 import { Link, useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/auth-context";
-import type { AuthUser, Role } from "@/lib/api";
+import { api, ApiError, type AuthUser, type Role } from "@/lib/api";
+import type { BookingRecord } from "@/lib/bookings";
+import { formatGbpFromPence, pricingUnitLabel } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { useState } from "react";
+
+type DashboardPayload = {
+  nextActions?: string[];
+  tenant?: { bookingCount: number; rentalCount: number };
+  manager?: { propertyCount: number; pendingBookings: number };
+  admin?: { pendingManagers: number; pendingProperties: number };
+};
+
+function useDashboard() {
+  return useQuery({
+    queryKey: ["me-dashboard"],
+    queryFn: () => api<DashboardPayload>("/api/me/dashboard"),
+  });
+}
 
 function workspacePath(role: Role): string {
   if (role === "ADMIN") return "/app/admin";
@@ -56,6 +74,14 @@ function RoleSwitcher({
   );
 }
 
+type AdminOverview = {
+  users: number;
+  approvedProperties: number;
+  pendingManagers: number;
+  activeManagers: number;
+  platformFeesPence: number;
+};
+
 function AdminDashboard({
   user,
   activeRole,
@@ -67,31 +93,37 @@ function AdminDashboard({
   onSelectRole: (role: Role) => void;
   onLogout: () => void;
 }) {
-  const approvals = [
-    {
-      name: "Callum Reid",
-      detail: "Tenant application · London",
-      age: "2 hours ago",
-      tag: "Tenant",
-    },
-    {
-      name: "Priya Shah",
-      detail: "Manager application · 2 planned listings",
-      age: "5 hours ago",
-      tag: "Manager",
-    },
-    {
-      name: "Hackney canal maisonette",
-      detail: "Listing photos need a final check",
-      age: "1 day ago",
-      tag: "Listing",
-    },
-  ];
-
+  const dashboard = useDashboard();
+  const overview = useQuery({
+    queryKey: ["admin-overview"],
+    queryFn: () => api<AdminOverview>("/api/admin/overview"),
+  });
+  const pendingManagers = dashboard.data?.admin?.pendingManagers ?? overview.data?.pendingManagers ?? 0;
+  const pendingProperties = dashboard.data?.admin?.pendingProperties ?? 0;
   const alerts = [
-    { title: "Suspended rent dispute", body: "Hannah Cole · needs admin note", tone: "urgent" },
-    { title: "Duplicate email report", body: "Registration attempt blocked", tone: "watch" },
-    { title: "Category request", body: "Manager asked for Serviced flats", tone: "info" },
+    ...(pendingManagers > 0
+      ? [
+          {
+            title: "Manager applications waiting",
+            body: `${pendingManagers} application${pendingManagers === 1 ? "" : "s"} need a decision`,
+            tone: "watch" as const,
+          },
+        ]
+      : []),
+    ...(pendingProperties > 0
+      ? [
+          {
+            title: "Listings waiting for approval",
+            body: `${pendingProperties} listing${pendingProperties === 1 ? "" : "s"} in the moderation queue`,
+            tone: "urgent" as const,
+          },
+        ]
+      : []),
+    {
+      title: "Platform users",
+      body: `${overview.data?.users ?? "—"} accounts in MySQL`,
+      tone: "info" as const,
+    },
   ];
 
   return (
@@ -123,17 +155,46 @@ function AdminDashboard({
                 Approve people, moderate listings, and keep platform income tidy.
               </p>
             </div>
-            <Link to="/search">
-              <Button variant="outline">Open public search</Button>
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/app/admin/moderation">
+                <Button>Open moderation</Button>
+              </Link>
+              <Link to="/app/admin/maintenance">
+                <Button variant="outline">Maintenance queue</Button>
+              </Link>
+              <Link to="/app/admin/earnings">
+                <Button variant="outline">Earnings</Button>
+              </Link>
+              <Link to="/search">
+                <Button variant="outline">Open public search</Button>
+              </Link>
+            </div>
           </div>
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[
-              { label: "Pending approvals", value: "4", hint: "People waiting" },
-              { label: "Listings to check", value: "2", hint: "Photo review" },
-              { label: "Active managers", value: "3", hint: "Approved hosts" },
-              { label: "Platform fees", value: "£1,240", hint: "This month" },
+              {
+                label: "Pending manager apps",
+                value: String(pendingManagers),
+                hint: "Live from API",
+              },
+              {
+                label: "Listings to check",
+                value: String(pendingProperties),
+                hint: "Pending approval",
+              },
+              {
+                label: "Active managers",
+                value: String(overview.data?.activeManagers ?? "—"),
+                hint: "Role grants in MySQL",
+              },
+              {
+                label: "Platform fees",
+                value: overview.data
+                  ? formatGbpFromPence(overview.data.platformFeesPence)
+                  : "—",
+                hint: "From settled earnings",
+              },
             ].map((stat) => (
               <div key={stat.label} className="rounded-2xl bg-[#eef5f3] px-5 py-4">
                 <p className="text-xs uppercase tracking-wide text-ink/45">{stat.label}</p>
@@ -149,37 +210,20 @@ function AdminDashboard({
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-serif text-2xl text-ink">Approval queue</h2>
               <span className="rounded-full bg-teal-800/10 px-3 py-1 text-xs font-medium text-teal-900">
-                {approvals.length} open
+                {pendingManagers + pendingProperties} open
               </span>
             </div>
-
-            <ul className="mt-6 space-y-4">
-              {approvals.map((item) => (
-                <li
-                  key={item.name}
-                  className="flex flex-col gap-4 rounded-2xl border border-ink/8 bg-[#f8fbfa] p-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium text-ink">{item.name}</p>
-                      <span className="rounded-full bg-white px-2.5 py-0.5 text-xs text-teal-900 ring-1 ring-teal-800/15">
-                        {item.tag}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-sm text-ink/60">{item.detail}</p>
-                    <p className="mt-1 text-xs text-ink/40">{item.age}</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button type="button" size="sm">
-                      Approve
-                    </Button>
-                    <Button type="button" size="sm" variant="outline">
-                      Reject
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <p className="mt-3 text-sm text-ink/60">
+              {pendingManagers} manager application{pendingManagers === 1 ? "" : "s"} ·{" "}
+              {pendingProperties} listing{pendingProperties === 1 ? "" : "s"} waiting.
+            </p>
+            <div className="mt-6">
+              <Link to="/app/admin/moderation">
+                <Button type="button" size="sm">
+                  Open moderation to approve
+                </Button>
+              </Link>
+            </div>
           </section>
 
           <aside className="space-y-6">
@@ -246,38 +290,55 @@ function ManagerDashboard({
   onSelectRole: (role: Role) => void;
   onLogout: () => void;
 }) {
-  const portfolio = [
-    {
-      title: "Clerkenwell one-bed",
-      status: "Let",
-      rent: "£2,150 pcm",
-      image: "/images/properties/clerkenwell-living.jpg",
+  const queryClient = useQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
+  const dashboard = useDashboard();
+  const pendingBookings = dashboard.data?.manager?.pendingBookings ?? 0;
+  const propertyCount = dashboard.data?.manager?.propertyCount ?? 0;
+  const bookingsQuery = useQuery({
+    queryKey: ["manager-bookings"],
+    queryFn: () => api<{ items: BookingRecord[] }>("/api/bookings?scope=manager"),
+  });
+  const pendingItems = (bookingsQuery.data?.items ?? []).filter((item) => item.status === "PENDING");
+  const propertiesQuery = useQuery({
+    queryKey: ["manager-properties"],
+    queryFn: () =>
+      api<{
+        items: Array<{
+          id: string;
+          title: string;
+          status: string;
+          pricingUnit: string;
+          pricePence: number;
+          images: Array<{ url: string; alt: string | null }>;
+        }>;
+      }>("/api/manager/properties"),
+  });
+  const earningsQuery = useQuery({
+    queryKey: ["earnings", "MANAGER"],
+    queryFn: () =>
+      api<{ totals: { grossPence: number; feePence: number; netPence: number } }>("/api/earnings"),
+  });
+  const decideMutation = useMutation({
+    mutationFn: async (input: { id: string; action: "approve" | "reject" }) =>
+      api(`/api/bookings/${input.id}/${input.action}`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    onSuccess: async () => {
+      setActionError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["manager-bookings"] }),
+        queryClient.invalidateQueries({ queryKey: ["me-dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["earnings"] }),
+      ]);
     },
-    {
-      title: "Shoreditch loft",
-      status: "Nightly",
-      rent: "£145 / night",
-      image: "/images/properties/shoreditch-loft.jpg",
+    onError: (err) => {
+      setActionError(err instanceof ApiError ? err.message : "Action failed");
     },
-    {
-      title: "Balham terrace",
-      status: "Let",
-      rent: "£3,850 pcm",
-      image: "/images/properties/balham-house.jpg",
-    },
-    {
-      title: "Notting Hill flat",
-      status: "Open",
-      rent: "£4,250 pcm",
-      image: "/images/properties/notting-hill-living.jpg",
-    },
-  ];
-
-  const bookings = [
-    { guest: "James Okonkwo", home: "Shoreditch loft", dates: "12-15 Dec", action: "Approve" },
-    { guest: "Aisha Khan", home: "Notting Hill flat", dates: "Viewing Thu", action: "Schedule" },
-    { guest: "Tom Ellis", home: "Greenwich house", dates: "1 Jan start", action: "Review" },
-  ];
+  });
+  const portfolio = propertiesQuery.data?.items ?? [];
+  const earningsTotals = earningsQuery.data?.totals;
 
   return (
     <div className="min-h-screen bg-[#efe8dc]">
@@ -289,11 +350,25 @@ function ManagerDashboard({
               Hello, {user.name.split(" ")[0]}
             </h1>
             <p className="mt-2 max-w-md text-sm text-ink/65">
-              Your homes, booking inbox and rent pulse in one place.
+              {propertyCount} listing{propertyCount === 1 ? "" : "s"} · {pendingBookings} pending
+              booking{pendingBookings === 1 ? "" : "s"} (live API counts).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <RoleSwitcher user={user} activeRole={activeRole} onSelect={onSelectRole} tone="warm" />
+            <Link to="/app/manager/bookings">
+              <Button size="sm">Booking queue{pendingBookings > 0 ? ` (${pendingBookings})` : ""}</Button>
+            </Link>
+            <Link to="/app/manager/earnings">
+              <Button size="sm" variant="outline">
+                Earnings
+              </Button>
+            </Link>
+            <Link to="/app/manager/maintenance">
+              <Button size="sm" variant="outline">
+                Maintenance
+              </Button>
+            </Link>
             <Button
               type="button"
               size="sm"
@@ -318,71 +393,110 @@ function ManagerDashboard({
           <div className="mt-5 flex gap-4 overflow-x-auto pb-2">
             {portfolio.map((home) => (
               <article
-                key={home.title}
+                key={home.id}
                 className="w-64 shrink-0 overflow-hidden rounded-[1.25rem] bg-[#2f2418] text-[#efe8dc] shadow-md"
               >
                 <div className="aspect-[5/4] overflow-hidden">
-                  <img src={home.image} alt={home.title} className="h-full w-full object-cover" />
+                  <img
+                    src={home.images[0]?.url ?? "/images/properties/clerkenwell-living.jpg"}
+                    alt={home.images[0]?.alt ?? home.title}
+                    className="h-full w-full object-cover"
+                  />
                 </div>
                 <div className="p-4">
                   <p className="text-xs uppercase tracking-[0.18em] text-[#d7cbb8]">{home.status}</p>
                   <h3 className="mt-2 text-base font-medium">{home.title}</h3>
-                  <p className="mt-1 text-sm text-[#d7cbb8]">{home.rent}</p>
+                  <p className="mt-1 text-sm text-[#d7cbb8]">
+                    {formatGbpFromPence(home.pricePence)} {pricingUnitLabel(home.pricingUnit)}
+                  </p>
                 </div>
               </article>
             ))}
           </div>
+          {propertiesQuery.isLoading ? (
+            <p className="mt-4 text-sm text-ink/60">Loading portfolio...</p>
+          ) : null}
+          {!propertiesQuery.isLoading && portfolio.length === 0 ? (
+            <p className="mt-4 text-sm text-ink/60">No listings yet for this manager account.</p>
+          ) : null}
         </section>
 
         <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
           <div className="rounded-[1.5rem] border border-[#d7cbb8] bg-[#f7f1e8] p-6">
-            <h2 className="font-serif text-2xl text-ink">Booking inbox</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-serif text-2xl text-ink">Booking inbox</h2>
+              <Link to="/app/manager/bookings" className="text-sm font-medium text-[#5c4632] hover:underline">
+                Full queue
+              </Link>
+            </div>
+            {actionError ? (
+              <p className="mt-3 text-sm text-red-700" role="alert">
+                {actionError}
+              </p>
+            ) : null}
+            {bookingsQuery.isLoading ? (
+              <p className="mt-5 text-sm text-ink/60">Loading requests...</p>
+            ) : null}
             <ul className="mt-5 divide-y divide-[#d7cbb8]">
-              {bookings.map((item) => (
+              {pendingItems.map((item) => (
                 <li
-                  key={item.guest}
+                  key={item.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-4"
                 >
                   <div>
-                    <p className="font-medium text-ink">{item.guest}</p>
+                    <p className="font-medium text-ink">{item.tenant.name}</p>
                     <p className="text-sm text-ink/60">
-                      {item.home} · {item.dates}
+                      {item.property.title} · {item.startDate} to {item.endDate}
+                    </p>
+                    <p className="mt-1 text-xs text-ink/45">
+                      Quote {formatGbpFromPence(item.quotedPricePence)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="rounded-full bg-[#5c4632] px-4 py-2 text-xs font-medium text-[#efe8dc]"
-                  >
-                    {item.action}
-                  </button>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={decideMutation.isPending}
+                      onClick={() => decideMutation.mutate({ id: item.id, action: "approve" })}
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={decideMutation.isPending}
+                      onClick={() => decideMutation.mutate({ id: item.id, action: "reject" })}
+                    >
+                      Reject
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
+            {!bookingsQuery.isLoading && pendingItems.length === 0 ? (
+              <p className="mt-5 text-sm text-ink/60">No pending booking requests.</p>
+            ) : null}
           </div>
 
           <div className="rounded-[1.5rem] bg-[#2f2418] p-6 text-[#efe8dc]">
-            <p className="text-xs uppercase tracking-[0.2em] text-[#d7cbb8]">Rent this month</p>
-            <p className="mt-3 font-serif text-5xl">£8,420</p>
-            <p className="mt-2 text-sm text-[#d7cbb8]">Expected across live tenancies</p>
-            <div className="mt-8 space-y-3">
-              {[
-                { label: "Collected", value: 68 },
-                { label: "Due soon", value: 22 },
-                { label: "Overdue", value: 10 },
-              ].map((row) => (
-                <div key={row.label}>
-                  <div className="mb-1 flex justify-between text-xs text-[#d7cbb8]">
-                    <span>{row.label}</span>
-                    <span>{row.value}%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-white/10">
-                    <div
-                      className="h-2 rounded-full bg-[#c4a574]"
-                      style={{ width: `${row.value}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
+            <p className="text-xs uppercase tracking-[0.2em] text-[#d7cbb8]">Earnings</p>
+            <p className="mt-3 font-serif text-5xl">
+              {earningsTotals ? formatGbpFromPence(earningsTotals.netPence) : "£0.00"}
+            </p>
+            <p className="mt-2 text-sm text-[#d7cbb8]">Net from settled payments</p>
+            <div className="mt-8 space-y-3 text-sm">
+              <div className="flex justify-between text-[#d7cbb8]">
+                <span>Gross</span>
+                <span>{earningsTotals ? formatGbpFromPence(earningsTotals.grossPence) : "£0.00"}</span>
+              </div>
+              <div className="flex justify-between text-[#d7cbb8]">
+                <span>Platform fee</span>
+                <span>{earningsTotals ? formatGbpFromPence(earningsTotals.feePence) : "£0.00"}</span>
+              </div>
+              <Link to="/app/manager/earnings" className="inline-block pt-2 text-[#c4a574] hover:underline">
+                Open earnings detail
+              </Link>
             </div>
           </div>
         </section>
@@ -402,10 +516,28 @@ function TenantDashboard({
   onSelectRole: (role: Role) => void;
   onLogout: () => void;
 }) {
+  const dashboard = useDashboard();
+  const bookingCount = dashboard.data?.tenant?.bookingCount ?? 0;
+  const rentalCount = dashboard.data?.tenant?.rentalCount ?? 0;
+  const nextAction =
+    dashboard.data?.nextActions?.[0] ??
+    "Browse homes and request a booking";
   const timeline = [
-    { title: "Booking sent", detail: "Clerkenwell one-bed · waiting on manager", when: "Yesterday" },
-    { title: "Rent reminder", detail: "£2,150 due 1 Dec", when: "3 days ago" },
-    { title: "Shortlisted", detail: "Notting Hill bay-window flat", when: "Last week" },
+    {
+      title: "Bookings on file",
+      detail: `${bookingCount} booking request${bookingCount === 1 ? "" : "s"} stored`,
+      when: "Live",
+    },
+    {
+      title: "Active rentals",
+      detail: `${rentalCount} active rental${rentalCount === 1 ? "" : "s"}`,
+      when: "Live",
+    },
+    {
+      title: "Next step",
+      detail: nextAction,
+      when: "Live",
+    },
   ];
 
   return (
@@ -441,19 +573,38 @@ function TenantDashboard({
               Welcome back, {user.name.split(" ")[0]}
             </h1>
             <p className="mt-4 text-base text-white/75">
-              One booking is waiting for approval. Keep browsing while that decision comes through.
+              {nextAction} You currently have {bookingCount} booking
+              {bookingCount === 1 ? "" : "s"} and {rentalCount} active rental
+              {rentalCount === 1 ? "" : "s"}.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/search">
                 <Button className="bg-teal-700 text-white hover:bg-teal-800">Browse homes</Button>
               </Link>
-              <Button
-                type="button"
-                variant="outline"
-                className="border-white/30 text-white hover:bg-white/10"
-              >
-                Pay next rent
-              </Button>
+              <Link to="/app/tenant/bookings">
+                <Button
+                  variant="outline"
+                  className="border-white/30 text-white hover:bg-white/10"
+                >
+                  My bookings
+                </Button>
+              </Link>
+              <Link to="/app/tenant/invoices">
+                <Button
+                  variant="outline"
+                  className="border-white/30 text-white hover:bg-white/10"
+                >
+                  Invoices and payments
+                </Button>
+              </Link>
+              <Link to="/app/tenant/maintenance">
+                <Button
+                  variant="outline"
+                  className="border-white/30 text-white hover:bg-white/10"
+                >
+                  Maintenance
+                </Button>
+              </Link>
             </div>
           </div>
         </div>
@@ -461,18 +612,22 @@ function TenantDashboard({
 
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 sm:px-6 lg:grid-cols-[0.9fr_1.1fr]">
         <aside className="rounded-[2rem] bg-teal-900 p-6 text-white shadow-sm">
-          <p className="text-xs uppercase tracking-[0.2em] text-white/60">Next rent</p>
-          <p className="mt-4 font-serif text-5xl">£2,150</p>
-          <p className="mt-2 text-sm text-white/70">Due 1 December · Clerkenwell one-bed</p>
+          <p className="text-xs uppercase tracking-[0.2em] text-white/60">Workspace pulse</p>
+          <p className="mt-4 font-serif text-5xl">{rentalCount}</p>
+          <p className="mt-2 text-sm text-white/70">
+            Active rental{rentalCount === 1 ? "" : "s"} from MySQL · pay from Invoices
+          </p>
           <div className="mt-8 rounded-[1.5rem] bg-white/10 p-4">
             <p className="text-sm font-medium">Maintenance</p>
-            <p className="mt-1 text-sm text-white/70">No open tickets. Raise one if something breaks.</p>
-            <button
-              type="button"
-              className="mt-4 text-sm text-teal-100 underline-offset-2 hover:underline"
+            <p className="mt-1 text-sm text-white/70">
+              Raise a request against an active rental when something breaks.
+            </p>
+            <Link
+              to="/app/tenant/maintenance"
+              className="mt-4 inline-block text-sm text-teal-100 underline-offset-2 hover:underline"
             >
-              Report an issue
-            </button>
+              Open maintenance
+            </Link>
           </div>
         </aside>
 

@@ -142,7 +142,7 @@ async function main(): Promise<void> {
   await prisma.propertyImage.deleteMany();
   await prisma.property.deleteMany();
 
-  await prisma.property.create({
+  const clerkenwell = await prisma.property.create({
     data: {
       managerId: manager.id,
       categoryId: flats.id,
@@ -185,7 +185,7 @@ async function main(): Promise<void> {
     },
   });
 
-  await prisma.property.create({
+  const shoreditch = await prisma.property.create({
     data: {
       managerId: manager.id,
       categoryId: flats.id,
@@ -542,7 +542,73 @@ async function main(): Promise<void> {
     },
   });
 
-  void tenant;
+  // Demo path data: one pending request + one approved rental with invoices.
+  await prisma.booking.create({
+    data: {
+      propertyId: shoreditch.id,
+      tenantId: tenant.id,
+      status: "PENDING",
+      startDate: new Date("2027-06-10T00:00:00.000Z"),
+      endDate: new Date("2027-06-14T00:00:00.000Z"),
+      pricingUnit: PricingUnit.NIGHTLY,
+      quotedPricePence: 14500 * 4,
+      message: "Looking for a short work trip stay.",
+    },
+  });
+
+  const approvedBooking = await prisma.booking.create({
+    data: {
+      propertyId: clerkenwell.id,
+      tenantId: tenant.id,
+      status: "APPROVED",
+      startDate: new Date("2027-01-01T00:00:00.000Z"),
+      endDate: new Date("2027-04-01T00:00:00.000Z"),
+      pricingUnit: PricingUnit.MONTHLY,
+      quotedPricePence: 215000 * 3,
+      message: "Happy to move in on 1 Jan.",
+      decidedAt: new Date(),
+      decisionNote: "Approved for seed demo",
+    },
+  });
+
+  await prisma.rental.create({
+    data: {
+      bookingId: approvedBooking.id,
+      propertyId: clerkenwell.id,
+      tenantId: tenant.id,
+      status: "ACTIVE",
+      startDate: approvedBooking.startDate,
+      endDate: approvedBooking.endDate,
+      pricingUnit: PricingUnit.MONTHLY,
+      agreedPricePence: approvedBooking.quotedPricePence,
+      invoices: {
+        create: [
+          {
+            status: "DUE",
+            periodStart: new Date("2027-01-01T00:00:00.000Z"),
+            periodEnd: new Date("2027-02-01T00:00:00.000Z"),
+            dueDate: new Date("2027-01-01T00:00:00.000Z"),
+            amountPence: 215000,
+          },
+          {
+            status: "DUE",
+            periodStart: new Date("2027-02-01T00:00:00.000Z"),
+            periodEnd: new Date("2027-03-01T00:00:00.000Z"),
+            dueDate: new Date("2027-02-01T00:00:00.000Z"),
+            amountPence: 215000,
+          },
+          {
+            status: "DUE",
+            periodStart: new Date("2027-03-01T00:00:00.000Z"),
+            periodEnd: new Date("2027-04-01T00:00:00.000Z"),
+            dueDate: new Date("2027-03-01T00:00:00.000Z"),
+            amountPence: 215000,
+          },
+        ],
+      },
+    },
+  });
+
   console.log("Seed complete. Shared password:", PASSWORD);
   console.log("Accounts: admin@letwell.test, manager.north@letwell.test, tenant.active@letwell.test, dual@letwell.test");
 }

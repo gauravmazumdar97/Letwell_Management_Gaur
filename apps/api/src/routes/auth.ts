@@ -1,7 +1,8 @@
 import { Router } from "express";
+import { env } from "../config.js";
 import { loginSchema, loginUser, registerSchema, registerUser } from "../services/auth-service.js";
 import type { AuthedRequest } from "../middleware/auth.js";
-import { authenticate } from "../middleware/auth.js";
+import { authenticate, signAccessToken } from "../middleware/auth.js";
 
 export const authRouter = Router();
 
@@ -9,9 +10,27 @@ authRouter.post("/auth/register", async (req, res, next) => {
   try {
     const body = registerSchema.parse(req.body);
     const user = await registerUser(body);
+    if (env.AUTH_FILE_MODE) {
+      res.status(201).json({
+        token: signAccessToken(user.id),
+        user,
+        message:
+          "Local demo tenant account created. You are signed in. MySQL-backed bookings and payments stay unavailable for this account.",
+      });
+      return;
+    }
+    if (user.status === "APPROVED") {
+      res.status(201).json({
+        token: signAccessToken(user.id),
+        user,
+        message: "Registration complete. You are signed in.",
+      });
+      return;
+    }
     res.status(201).json({
       user,
-      message: "Registration received. An administrator must approve access before sign-in to protected areas.",
+      message:
+        "Registration received. An administrator must approve your manager application before you can open a workspace.",
     });
   } catch (error) {
     next(error);

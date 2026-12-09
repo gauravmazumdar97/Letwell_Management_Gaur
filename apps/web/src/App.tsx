@@ -9,6 +9,12 @@ import { SignInPage } from "@/pages/sign-in-page";
 import { RegisterPage } from "@/pages/register-page";
 import { AccountStatusPage } from "@/pages/account-status-page";
 import { WorkspacePage } from "@/pages/workspace-page";
+import { TenantBookingsPage } from "@/pages/tenant-bookings-page";
+import { ManagerBookingsPage } from "@/pages/manager-bookings-page";
+import { AdminModerationPage } from "@/pages/admin-moderation-page";
+import { TenantInvoicesPage } from "@/pages/tenant-invoices-page";
+import { EarningsPage } from "@/pages/earnings-page";
+import { MaintenancePage } from "@/pages/maintenance-page";
 
 function PublicLayout() {
   return (
@@ -31,12 +37,27 @@ function RequireAuth() {
   return <Outlet />;
 }
 
+function RequireApproved() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <main className="p-8 text-sm text-ink/60">Checking session...</main>;
+  }
+  if (!user) return <Navigate to="/sign-in" replace />;
+  if (user.status === "PENDING") return <Navigate to="/account/pending" replace />;
+  if (user.status === "REJECTED") return <Navigate to="/account/rejected" replace />;
+  if (user.status === "SUSPENDED") return <Navigate to="/account/suspended" replace />;
+  return <Outlet />;
+}
+
 function GuestOnly() {
   const { user, loading } = useAuth();
   if (loading) {
     return <main className="p-8 text-sm text-ink/60">Checking session...</main>;
   }
   if (user) {
+    if (user.status === "PENDING") return <Navigate to="/account/pending" replace />;
+    if (user.status === "REJECTED") return <Navigate to="/account/rejected" replace />;
+    if (user.status === "SUSPENDED") return <Navigate to="/account/suspended" replace />;
     if (user.roles.includes("ADMIN")) return <Navigate to="/app/admin" replace />;
     if (user.roles.includes("MANAGER")) return <Navigate to="/app/manager" replace />;
     return <Navigate to="/app/tenant" replace />;
@@ -88,10 +109,20 @@ export default function App() {
         </Route>
       </Route>
 
-      <Route element={<RequireAuth />}>
+      <Route element={<RequireApproved />}>
         <Route path="/app/tenant" element={<WorkspacePage role="TENANT" />} />
+        <Route path="/app/tenant/bookings" element={<TenantBookingsPage />} />
+        <Route path="/app/tenant/invoices" element={<TenantInvoicesPage />} />
+        <Route path="/app/tenant/invoices/:invoiceId" element={<TenantInvoicesPage />} />
+        <Route path="/app/tenant/maintenance" element={<MaintenancePage />} />
         <Route path="/app/manager" element={<WorkspacePage role="MANAGER" />} />
+        <Route path="/app/manager/bookings" element={<ManagerBookingsPage />} />
+        <Route path="/app/manager/earnings" element={<EarningsPage role="MANAGER" />} />
+        <Route path="/app/manager/maintenance" element={<MaintenancePage />} />
         <Route path="/app/admin" element={<WorkspacePage role="ADMIN" />} />
+        <Route path="/app/admin/moderation" element={<AdminModerationPage />} />
+        <Route path="/app/admin/earnings" element={<EarningsPage role="ADMIN" />} />
+        <Route path="/app/admin/maintenance" element={<MaintenancePage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -7,7 +7,11 @@ export const registerSchema = z.object({
   phone: z.string().optional(),
   asTenant: z.boolean().default(true),
   asManager: z.boolean().default(false),
-  managerMessage: z.string().min(10).optional(),
+  // Empty string from the form must become undefined; optional() alone does not skip "".
+  managerMessage: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().min(10).optional(),
+  ),
 });
 
 export const loginSchema = z.object({

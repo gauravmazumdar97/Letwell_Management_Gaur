@@ -16,3 +16,5 @@ apps/api/prisma/*.db-journal
 *.tsbuildinfo
 .DS_Store
 uploads
+apps/api/data/demo-accounts.json
+apps/api/data/*.json

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { AuthedRequest } from "../middleware/auth.js";
-import { requireAuth, requireRoles } from "../middleware/auth.js";
+import { requireAuth, requireMysqlUser, requireRoles } from "../middleware/auth.js";
+import { isFileUserId } from "../lib/file-accounts.js";
 import { prisma } from "../lib/prisma.js";
 
 export const meRouter = Router();
@@ -8,6 +9,18 @@ export const meRouter = Router();
 meRouter.get("/me/dashboard", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const user = req.user!;
+    if (user.authSource === "file" || isFileUserId(user.id)) {
+      res.json({
+        user,
+        authSource: "file",
+        nextActions: [
+          "Demo file accounts can sign in offline. Bookings, invoices and maintenance need a MySQL-backed account.",
+        ],
+        tenant: { bookingCount: 0, rentalCount: 0 },
+      });
+      return;
+    }
+
     const payload: Record<string, unknown> = {
       user,
       nextActions: [] as string[],
@@ -15,10 +28,14 @@ meRouter.get("/me/dashboard", requireAuth, async (req: AuthedRequest, res, next)
 
     if (user.roles.includes("TENANT")) {
       const bookingCount = await prisma.booking.count({ where: { tenantId: user.id } });
-      const rentalCount = await prisma.rental.count({ where: { tenantId: user.id, status: "ACTIVE" } });
+      const rentalCount = await prisma.rental.count({
+        where: { tenantId: user.id, status: "ACTIVE" },
+      });
       payload.tenant = { bookingCount, rentalCount };
       (payload.nextActions as string[]).push(
-        rentalCount > 0 ? "Review your active rental and invoices" : "Browse homes and request a booking",
+        rentalCount > 0
+          ? "Review your active rental and invoices"
+          : "Browse homes and request a booking",
       );
     }
 
@@ -29,15 +46,23 @@ meRouter.get("/me/dashboard", requireAuth, async (req: AuthedRequest, res, next)
       });
       payload.manager = { propertyCount, pendingBookings };
       (payload.nextActions as string[]).push(
-        pendingBookings > 0 ? "Review pending booking requests" : "Add or submit a property for approval",
+        pendingBookings > 0
+          ? "Review pending booking requests"
+          : "Add or submit a property for approval",
       );
     }
 
     if (user.roles.includes("ADMIN")) {
-      const pendingManagers = await prisma.managerApplication.count({ where: { status: "PENDING" } });
-      const pendingProperties = await prisma.property.count({ where: { status: "PENDING_APPROVAL" } });
+      const pendingManagers = await prisma.managerApplication.count({
+        where: { status: "PENDING" },
+      });
+      const pendingProperties = await prisma.property.count({
+        where: { status: "PENDING_APPROVAL" },
+      });
       payload.admin = { pendingManagers, pendingProperties };
-      (payload.nextActions as string[]).push("Review manager applications and property submissions");
+      (payload.nextActions as string[]).push(
+        "Review manager applications and property submissions",
+      );
     }
 
     res.json(payload);
@@ -49,15 +74,24 @@ meRouter.get("/me/dashboard", requireAuth, async (req: AuthedRequest, res, next)
 meRouter.get(
   "/admin/overview",
   requireAuth,
+  requireMysqlUser,
   requireRoles("ADMIN"),
   async (_req, res, next) => {
     try {
-      const [users, properties, pendingManagers] = await Promise.all([
+      const [users, properties, pendingManagers, activeManagers, feeAgg] = await Promise.all([
         prisma.user.count(),
         prisma.property.count({ where: { status: "APPROVED" } }),
         prisma.managerApplication.count({ where: { status: "PENDING" } }),
+        prisma.userRole.count({ where: { role: "MANAGER" } }),
+        prisma.earning.aggregate({ _sum: { feePence: true } }),
       ]);
-      res.json({ users, approvedProperties: properties, pendingManagers });
+      res.json({
+        users,
+        approvedProperties: properties,
+        pendingManagers,
+        activeManagers,
+        platformFeesPence: feeAgg._sum.feePence ?? 0,
+      });
     } catch (error) {
       next(error);
     }

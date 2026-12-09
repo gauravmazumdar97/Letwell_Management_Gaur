@@ -27,10 +27,10 @@ export function SiteFooter() {
           </ul>
         </div>
         <div>
-          <p className="text-sm font-medium uppercase tracking-wider text-canvas/50">Local demo</p>
+          <p className="text-sm font-medium uppercase tracking-wider text-canvas/50">Stack</p>
           <p className="mt-3 text-sm text-canvas/70">
-            Runs on your laptop with PostgreSQL, the Express API and this Vite frontend. Stripe test
-            mode arrives in Week 3.
+            MySQL-backed Express API with this Vite frontend. Login, register, bookings and
+            approvals all persist in the database.
           </p>
         </div>
       </div>

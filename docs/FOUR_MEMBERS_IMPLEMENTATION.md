@@ -203,18 +203,30 @@ All four members' Week 1 outcomes combine into one runnable demo:
 
 ---
 
-## Week 2 handoff (next implementation slice)
+## Week 2 handoff (implemented slice)
 
-| Member | Must deliver | Depends on |
+| Member | Delivered | Evidence |
 |---|---|---|
-| 1 | Booking + rental APIs with conflict-safe approval | Existing schema tables |
-| 2 | Tenant booking/rental screens | Member 1 booking endpoints |
-| 3 | Search/detail polish using real API data | Current public APIs (+ any new fields) |
-| 4 | Manager property/booking review UI | Member 1 booking review endpoints |
+| 1 | Booking create/list/approve/reject, server quotes, atomic rental + invoices, overlap guards, moderation APIs | `apps/api` + `docs/WEEK2_BOOKING_CONTRACTS.md` |
+| 2 | Real JWT sign-in/register/`/me`, property booking form, tenant bookings/rentals/invoices UI | `apps/web` auth + booking pages |
+| 3 | Acceptance scenarios for monthly flow, reject, invalid dates, conflicts, suspension | `docs/WEEK2_ACCEPTANCE.md` |
+| 4 | Manager booking queue approve/reject; admin moderation (apps, listing approve/suspend) | `/app/manager/bookings`, `/app/admin/moderation` |
 
-**Integration rule:** Member 1 publishes endpoint contracts first (path, body, response). Members 2 and 4 build screens against those contracts. Member 3 validates the public story still makes sense.
+**Exit check (browser + API closeout 2026-12-02):** tenant JWT booking on monthly listing -> manager approve creates 3 invoices matching quote -> refresh persists -> repeat approve idempotent -> reject/overlap/suspension verified. Evidence in `docs/WEEK2_ACCEPTANCE.md` and `docs/evidence/week2/`. Core Week 2 path marked COMPLETE; remaining open items owned into Week 3-4.
 
 ---
+
+## Week 3 handoff (payments, offline auth, maintenance)
+
+| Member | Delivered | Evidence |
+|---|---|---|
+| 1 | File-mode auth, Stripe Checkout/webhook/earnings services, invoice routes | `AUTH_FILE_MODE`, `docs/WEEK3_CONTRACTS.md`, `docs/WEEK3_RUNBOOK.md` |
+| 2 | Register/sign-in for file mode, tenant invoices/Checkout return UI, reminders list | `/app/tenant/invoices` |
+| 3 | Acceptance rows with pass/blocked status | `docs/WEEK3_ACCEPTANCE.md` |
+| 4 | Maintenance API + UI, manager/admin earnings pages | `/app/*/maintenance`, `/app/*/earnings` |
+
+**Verified locally:** file register/login/me + MySQL-route block; payable invoices from Week 2; maintenance SUBMITTED→RESOLVED; overdue reminder dedupe.  
+**Blocked without credentials/elevation:** live Stripe Checkout; stopping MySQL service without admin rights.
 
 ## Simple explanation you can say in a meeting
 

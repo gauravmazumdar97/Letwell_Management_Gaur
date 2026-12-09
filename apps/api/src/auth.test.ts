@@ -24,4 +24,19 @@ describe("auth validation", () => {
     });
     assert.equal(parsed.success, false);
   });
+
+  it("accepts tenant registration with empty managerMessage", () => {
+    const parsed = registerSchema.safeParse({
+      email: "tenant.only@letwell.test",
+      password: "Password123!",
+      name: "XYZ",
+      asTenant: true,
+      asManager: false,
+      managerMessage: "",
+    });
+    assert.equal(parsed.success, true);
+    if (parsed.success) {
+      assert.equal(parsed.data.managerMessage, undefined);
+    }
+  });
 });

@@ -26,6 +26,7 @@
     "express": "^5.1.0",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
+    "stripe": "^23.2.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {

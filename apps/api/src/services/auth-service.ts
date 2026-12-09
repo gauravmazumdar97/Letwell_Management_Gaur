@@ -1,7 +1,12 @@
 import { hash, compare } from "bcryptjs";
 import type { z } from "zod";
 import type { Role } from "@prisma/client";
+import { env } from "../config.js";
 import { HttpError } from "../lib/errors.js";
+import {
+  authenticateFileAccount,
+  registerFileTenant,
+} from "../lib/file-accounts.js";
 import { prisma } from "../lib/prisma.js";
 import { loadAuthUser, signAccessToken } from "../middleware/auth.js";
 import { loginSchema, registerSchema } from "../validation/auth.js";
@@ -9,6 +14,27 @@ import { loginSchema, registerSchema } from "../validation/auth.js";
 export { loginSchema, registerSchema };
 
 export async function registerUser(input: z.infer<typeof registerSchema>) {
+  if (env.AUTH_FILE_MODE) {
+    if (input.asManager) {
+      throw new HttpError(
+        400,
+        "File-mode registration supports tenant accounts only. Disable AUTH_FILE_MODE for manager applications.",
+      );
+    }
+    if (input.asTenant === false) {
+      throw new HttpError(400, "File-mode registration creates tenant accounts only");
+    }
+    const user = await registerFileTenant({
+      email: input.email,
+      password: input.password,
+      name: input.name,
+    });
+    return {
+      ...user,
+      managerApplication: null,
+    };
+  }
+
   if (!input.asTenant && !input.asManager) {
     throw new HttpError(400, "Select at least one of tenant or manager registration");
   }
@@ -26,6 +52,10 @@ export async function registerUser(input: z.infer<typeof registerSchema>) {
   const roles: Role[] = [];
   if (input.asTenant) roles.push("TENANT");
 
+  // Tenant-only accounts can use the product immediately. Manager applicants stay
+  // PENDING until an admin approves the manager application (which also unlocks the user).
+  const accountStatus = input.asManager ? "PENDING" : "APPROVED";
+
   const user = await prisma.$transaction(async (tx) => {
     const created = await tx.user.create({
       data: {
@@ -33,7 +63,7 @@ export async function registerUser(input: z.infer<typeof registerSchema>) {
         passwordHash,
         name: input.name.trim(),
         phone: input.phone,
-        status: "PENDING",
+        status: accountStatus,
         roles: {
           create: roles.map((role) => ({ role })),
         },
@@ -56,7 +86,8 @@ export async function registerUser(input: z.infer<typeof registerSchema>) {
     email: user.email,
     name: user.name,
     status: user.status,
-    roles: user.roles.map((r) => r.role),
+    roles: user.roles.map((role) => role.role),
+    authSource: "mysql" as const,
     managerApplication: user.managerApplication
       ? { status: user.managerApplication.status }
       : null,
@@ -64,6 +95,17 @@ export async function registerUser(input: z.infer<typeof registerSchema>) {
 }
 
 export async function loginUser(input: z.infer<typeof loginSchema>) {
+  if (env.AUTH_FILE_MODE) {
+    const authUser = await authenticateFileAccount(input.email, input.password);
+    if (!authUser) {
+      throw new HttpError(401, "Invalid email or password");
+    }
+    return {
+      token: signAccessToken(authUser.id),
+      user: authUser,
+    };
+  }
+
   const email = input.email.trim().toLowerCase();
   const user = await prisma.user.findUnique({
     where: { email },

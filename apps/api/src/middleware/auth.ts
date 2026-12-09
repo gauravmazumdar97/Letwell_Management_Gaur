@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import type { AccountStatus, Role } from "@prisma/client";
 import { env } from "../config.js";
 import { HttpError } from "../lib/errors.js";
+import { findFileAccountById, isFileUserId, toAuthUser } from "../lib/file-accounts.js";
 import { prisma } from "../lib/prisma.js";
 
 export type AuthUser = {
@@ -11,6 +12,7 @@ export type AuthUser = {
   name: string;
   status: AccountStatus;
   roles: Role[];
+  authSource?: "mysql" | "file";
 };
 
 export type AuthedRequest = Request & { user?: AuthUser };
@@ -24,6 +26,12 @@ export function signAccessToken(userId: string): string {
 }
 
 export async function loadAuthUser(userId: string): Promise<AuthUser | null> {
+  if (isFileUserId(userId)) {
+    if (!env.AUTH_FILE_MODE) return null;
+    const account = await findFileAccountById(userId);
+    return account ? toAuthUser(account) : null;
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: { roles: true },
@@ -34,7 +42,8 @@ export async function loadAuthUser(userId: string): Promise<AuthUser | null> {
     email: user.email,
     name: user.name,
     status: user.status,
-    roles: user.roles.map((r) => r.role),
+    roles: user.roles.map((role) => role.role),
+    authSource: "mysql",
   };
 }
 
@@ -86,6 +95,23 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     }
     next();
   });
+}
+
+export function requireMysqlUser(req: AuthedRequest, _res: Response, next: NextFunction) {
+  if (!req.user) {
+    next(new HttpError(401, "Authentication required"));
+    return;
+  }
+  if (req.user.authSource === "file" || isFileUserId(req.user.id)) {
+    next(
+      new HttpError(
+        403,
+        "This feature needs a MySQL-backed account. Demo file accounts are for registration and sign-in only while MySQL is offline.",
+      ),
+    );
+    return;
+  }
+  next();
 }
 
 export function requireRoles(...roles: Role[]) {
