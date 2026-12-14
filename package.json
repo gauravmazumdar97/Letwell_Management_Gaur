@@ -11,14 +11,19 @@
     "dev:api": "npm run dev -w @letwell/api",
     "dev:web": "npm run dev -w @letwell/web",
     "build": "npm run build -w @letwell/api && npm run build -w @letwell/web",
+    "build:api": "npm run build -w @letwell/api",
+    "start": "npm run start -w @letwell/api",
+    "start:api": "npm run start -w @letwell/api",
     "lint": "npm run lint -w @letwell/api && npm run lint -w @letwell/web",
     "typecheck": "npm run typecheck -w @letwell/api && npm run typecheck -w @letwell/web",
     "db:migrate": "npm run db:migrate -w @letwell/api",
+    "db:migrate:deploy": "npm run db:migrate:deploy -w @letwell/api",
     "db:seed": "npm run db:seed -w @letwell/api",
     "db:reset": "npm run db:reset -w @letwell/api",
     "test": "npm run test -w @letwell/api"
   },
   "engines": {
     "node": ">=20.0.0"
-  }
+  },
+  "packageManager": "npm@10.9.2"
 }
