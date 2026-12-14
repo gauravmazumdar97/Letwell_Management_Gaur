@@ -14,7 +14,7 @@ MySQL 8 (:3306 / letwell)
 
 1. `POST /api/auth/login` verifies email/password and returns a JWT (`Authorization: Bearer`).
 2. JWT payload contains only `sub` (user id).
-3. Every protected request reloads the user, `AccountStatus` and `UserRole` grants from PostgreSQL.
+3. Every protected request reloads the user, `AccountStatus` and `UserRole` grants from MySQL.
 4. `X-Letwell-Role` may select an active workspace among **granted** roles. It never creates permissions.
 5. Suspended / rejected / pending accounts can authenticate enough to see a status screen, but dashboard routes return 403.
 

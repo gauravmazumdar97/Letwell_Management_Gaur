@@ -9,7 +9,18 @@ import { useState } from "react";
 
 type DashboardPayload = {
   nextActions?: string[];
-  tenant?: { bookingCount: number; rentalCount: number };
+  tenant?: {
+    bookingCount: number;
+    rentalCount: number;
+    nextInvoice?: {
+      id: string;
+      status: string;
+      dueDate: string;
+      amountPence: number;
+      outstandingPence: number;
+      propertyTitle: string;
+    } | null;
+  };
   manager?: { propertyCount: number; pendingBookings: number };
   admin?: { pendingManagers: number; pendingProperties: number };
 };
@@ -228,22 +239,16 @@ function AdminDashboard({
 
           <aside className="space-y-6">
             <section className="rounded-[1.75rem] bg-white p-6 shadow-sm ring-1 ring-ink/5">
-              <h2 className="font-serif text-2xl text-ink">Income pulse</h2>
-              <p className="mt-2 text-sm text-ink/60">Demo platform fees collected this month</p>
-              <p className="mt-5 font-serif text-5xl text-teal-900">£1,240</p>
-              <div className="mt-6 flex h-24 items-end gap-2">
-                {[36, 52, 44, 70, 58, 84, 63].map((height, index) => (
-                  <div key={index} className="flex flex-1 flex-col items-center gap-2">
-                    <div
-                      className="w-full rounded-md bg-teal-800/80"
-                      style={{ height: `${height}%` }}
-                    />
-                    <span className="text-[10px] text-ink/35">
-                      {["M", "T", "W", "T", "F", "S", "S"][index]}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              <h2 className="font-serif text-2xl text-ink">Platform fees</h2>
+              <p className="mt-2 text-sm text-ink/60">
+                Settled fee total from MySQL earnings (updates after Stripe payment confirmation)
+              </p>
+              <p className="mt-5 font-serif text-5xl text-teal-900">
+                {overview.data ? formatGbpFromPence(overview.data.platformFeesPence) : "—"}
+              </p>
+              <Link to="/app/admin/earnings" className="mt-6 inline-block text-sm text-teal-900 hover:underline">
+                Open earnings detail
+              </Link>
             </section>
 
             <section className="rounded-[1.75rem] bg-white p-6 shadow-sm ring-1 ring-ink/5">
@@ -356,8 +361,13 @@ function ManagerDashboard({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <RoleSwitcher user={user} activeRole={activeRole} onSelect={onSelectRole} tone="warm" />
+            <Link to="/app/manager/properties">
+              <Button size="sm">Manage listings</Button>
+            </Link>
             <Link to="/app/manager/bookings">
-              <Button size="sm">Booking queue{pendingBookings > 0 ? ` (${pendingBookings})` : ""}</Button>
+              <Button size="sm" variant="outline">
+                Booking queue{pendingBookings > 0 ? ` (${pendingBookings})` : ""}
+              </Button>
             </Link>
             <Link to="/app/manager/earnings">
               <Button size="sm" variant="outline">
@@ -386,9 +396,14 @@ function ManagerDashboard({
         <section>
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-serif text-2xl text-ink">Your portfolio</h2>
-            <Link to="/search" className="text-sm font-medium text-[#5c4632] hover:underline">
-              See public cards
-            </Link>
+            <div className="flex flex-wrap gap-3 text-sm font-medium text-[#5c4632]">
+              <Link to="/app/manager/properties" className="hover:underline">
+                Create or submit
+              </Link>
+              <Link to="/search" className="hover:underline">
+                See public cards
+              </Link>
+            </div>
           </div>
           <div className="mt-5 flex gap-4 overflow-x-auto pb-2">
             {portfolio.map((home) => (
@@ -519,6 +534,7 @@ function TenantDashboard({
   const dashboard = useDashboard();
   const bookingCount = dashboard.data?.tenant?.bookingCount ?? 0;
   const rentalCount = dashboard.data?.tenant?.rentalCount ?? 0;
+  const nextInvoice = dashboard.data?.tenant?.nextInvoice ?? null;
   const nextAction =
     dashboard.data?.nextActions?.[0] ??
     "Browse homes and request a booking";
@@ -532,6 +548,13 @@ function TenantDashboard({
       title: "Active rentals",
       detail: `${rentalCount} active rental${rentalCount === 1 ? "" : "s"}`,
       when: "Live",
+    },
+    {
+      title: "Next invoice",
+      detail: nextInvoice
+        ? `${nextInvoice.propertyTitle} · ${formatGbpFromPence(nextInvoice.outstandingPence)} due ${nextInvoice.dueDate}`
+        : "No outstanding invoices",
+      when: nextInvoice?.status ?? "Live",
     },
     {
       title: "Next step",
@@ -612,22 +635,43 @@ function TenantDashboard({
 
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 sm:px-6 lg:grid-cols-[0.9fr_1.1fr]">
         <aside className="rounded-[2rem] bg-teal-900 p-6 text-white shadow-sm">
-          <p className="text-xs uppercase tracking-[0.2em] text-white/60">Workspace pulse</p>
-          <p className="mt-4 font-serif text-5xl">{rentalCount}</p>
-          <p className="mt-2 text-sm text-white/70">
-            Active rental{rentalCount === 1 ? "" : "s"} from MySQL · pay from Invoices
+          <p className="text-xs uppercase tracking-[0.2em] text-white/60">Next invoice</p>
+          <p className="mt-4 font-serif text-5xl">
+            {nextInvoice ? formatGbpFromPence(nextInvoice.outstandingPence) : "£0.00"}
           </p>
-          <div className="mt-8 rounded-[1.5rem] bg-white/10 p-4">
-            <p className="text-sm font-medium">Maintenance</p>
-            <p className="mt-1 text-sm text-white/70">
-              Raise a request against an active rental when something breaks.
-            </p>
-            <Link
-              to="/app/tenant/maintenance"
-              className="mt-4 inline-block text-sm text-teal-100 underline-offset-2 hover:underline"
-            >
-              Open maintenance
-            </Link>
+          <p className="mt-2 text-sm text-white/70">
+            {nextInvoice
+              ? `${nextInvoice.propertyTitle} · due ${nextInvoice.dueDate} · ${nextInvoice.status}`
+              : `${rentalCount} active rental${rentalCount === 1 ? "" : "s"} · nothing outstanding`}
+          </p>
+          <div className="mt-8 space-y-3">
+            {nextInvoice ? (
+              <Link
+                to={`/app/tenant/invoices/${nextInvoice.id}`}
+                className="inline-flex rounded-md bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-canvas"
+              >
+                Pay invoice
+              </Link>
+            ) : (
+              <Link
+                to="/app/tenant/invoices"
+                className="inline-flex rounded-md bg-white/15 px-3 py-2 text-sm font-medium text-white hover:bg-white/25"
+              >
+                View invoices
+              </Link>
+            )}
+            <div className="rounded-[1.5rem] bg-white/10 p-4">
+              <p className="text-sm font-medium">Maintenance</p>
+              <p className="mt-1 text-sm text-white/70">
+                Raise a request against an active rental when something breaks.
+              </p>
+              <Link
+                to="/app/tenant/maintenance"
+                className="mt-4 inline-block text-sm text-teal-100 underline-offset-2 hover:underline"
+              >
+                Open maintenance
+              </Link>
+            </div>
           </div>
         </aside>
 

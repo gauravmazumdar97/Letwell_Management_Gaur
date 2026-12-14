@@ -230,6 +230,36 @@ export async function getCheckoutStatus(user: AuthUser, sessionId: string) {
   if (payment.status === "SUCCEEDED" || payment.paidAt) {
     return { status: "paid" as const, paymentId: payment.id, invoiceId: payment.invoiceId };
   }
+
+  // Local demos often lack stripe listen. Poll Stripe and settle once when paid.
+  if (env.STRIPE_SECRET_KEY) {
+    try {
+      const stripe = getStripe();
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      if (session.payment_status === "paid") {
+        const intentId =
+          typeof session.payment_intent === "string"
+            ? session.payment_intent
+            : session.payment_intent?.id ?? "none";
+        await settlePaymentFromSession(session, `poll:${session.id}:${intentId}`);
+        return { status: "paid" as const, paymentId: payment.id, invoiceId: payment.invoiceId };
+      }
+      if (session.status === "expired") {
+        await prisma.payment.updateMany({
+          where: { id: payment.id, status: { in: ["PENDING", "REQUIRES_ACTION"] } },
+          data: { status: "CANCELLED" },
+        });
+        return {
+          status: "cancelled" as const,
+          paymentId: payment.id,
+          invoiceId: payment.invoiceId,
+        };
+      }
+    } catch {
+      // Keep pending when Stripe cannot be reached; webhook may still settle later.
+    }
+  }
+
   return { status: "pending" as const, paymentId: payment.id, invoiceId: payment.invoiceId };
 }
 

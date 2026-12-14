@@ -228,6 +228,18 @@ All four members' Week 1 outcomes combine into one runnable demo:
 **Verified locally:** file register/login/me + MySQL-route block; payable invoices from Week 2; maintenance SUBMITTED→RESOLVED; overdue reminder dedupe.  
 **Blocked without credentials/elevation:** live Stripe Checkout; stopping MySQL service without admin rights.
 
+## Week 4 handoff (final MySQL demo)
+
+| Member | Delivered | Evidence |
+|---|---|---|
+| 1 | MySQL final auth config, manager listing create APIs, poll settlement, seed EVENT/DRAFT/PENDING/OVERDUE, README | `docs/WEEK4_CONTRACTS.md`, `docs/WEEK4_ACCEPTANCE.md` |
+| 2 | Tenant next-invoice card, role-guarded routes, Checkout UI retained | `/app/tenant`, `/app/tenant/invoices` |
+| 3 | Acceptance matrix, demo script, screenshots | `docs/WEEK4_DEMO_SCRIPT.md`, `docs/evidence/week4/` |
+| 4 | Manager create-listing page, admin reminder button, live platform fee card | `/app/manager/properties`, `/app/admin/moderation` |
+
+**Verified locally:** MySQL register/login; EVENT search; listing create/approve/suspend; booking approve + overlap; reminders; maintenance SUBMITTED→RESOLVED; role UI guards.  
+**Still open:** live Stripe Checkout P1–P6 until `STRIPE_SECRET_KEY` is set.
+
 ## Simple explanation you can say in a meeting
 
 > We are four people on one product.  
@@ -235,7 +247,7 @@ All four members' Week 1 outcomes combine into one runnable demo:
 > Member 2 builds the hands (screens that call the API and tests).  
 > Member 3 builds the shop window (public website and product story).  
 > Member 4 builds the look and the staff tools (design system, manager/admin, coordination).  
-> Week 1 foundation is done. Week 2 is booking from request to approved rental.
+> Weeks 1-4 deliver the MySQL demo path from register to booking, invoices, maintenance and admin moderation. Stripe test payment stays open until keys are configured.
 
 ---
 

@@ -95,6 +95,14 @@ async function main(): Promise<void> {
     roles: ["TENANT"],
   });
 
+  const pendingManager = await upsertUser({
+    email: "manager.pending@letwell.test",
+    name: "Priya Shah",
+    status: "PENDING",
+    roles: [],
+    phone: "020 7946 0202",
+  });
+
   await prisma.managerApplication.upsert({
     where: { userId: dual.id },
     update: { status: "APPROVED", message: "Experienced host with two London flats.", reviewedAt: new Date(), reviewedById: admin.id },
@@ -104,6 +112,22 @@ async function main(): Promise<void> {
       message: "Experienced host with two London flats.",
       reviewedAt: new Date(),
       reviewedById: admin.id,
+    },
+  });
+
+  await prisma.managerApplication.upsert({
+    where: { userId: pendingManager.id },
+    update: {
+      status: "PENDING",
+      message: "I manage two short-stay flats in Hackney and need a Letwell manager workspace.",
+      reviewNote: null,
+      reviewedAt: null,
+      reviewedById: null,
+    },
+    create: {
+      userId: pendingManager.id,
+      status: "PENDING",
+      message: "I manage two short-stay flats in Hackney and need a Letwell manager workspace.",
     },
   });
 
@@ -542,6 +566,104 @@ async function main(): Promise<void> {
     },
   });
 
+  await prisma.property.create({
+    data: {
+      managerId: manager.id,
+      categoryId: houses.id,
+      title: "Richmond riverside event house",
+      description:
+        "A freestanding riverside house hired as a single event space for family gatherings, with a long dining table and garden terrace overlooking the Thames path.",
+      addressLine1: "18 Cholmondeley Walk",
+      city: "London",
+      postcode: "TW10 6HG",
+      neighbourhood: "Richmond",
+      pricingUnit: PricingUnit.EVENT,
+      pricePence: 95000,
+      bedrooms: 4,
+      bathrooms: 3,
+      maxGuests: 24,
+      amenitiesJson: JSON.stringify(["Event hire", "Garden terrace", "Long dining table"]),
+      status: PropertyStatus.APPROVED,
+      approvedAt: new Date(),
+      images: {
+        create: [
+          {
+            url: "/images/properties/richmond-garden.jpg",
+            alt: "Garden terrace ready for an outdoor gathering",
+            sortOrder: 0,
+            storage: "local",
+          },
+          {
+            url: "/images/properties/richmond-interior.jpg",
+            alt: "Open interior with long dining table for events",
+            sortOrder: 1,
+            storage: "local",
+          },
+        ],
+      },
+    },
+  });
+
+  await prisma.property.create({
+    data: {
+      managerId: manager.id,
+      categoryId: flats.id,
+      title: "Draft studio near City Road",
+      description:
+        "A compact draft listing used to demonstrate manager create and submit-for-approval before admin review.",
+      addressLine1: "3 Peerless Street",
+      city: "London",
+      postcode: "EC1V 9EX",
+      neighbourhood: "Old Street",
+      pricingUnit: PricingUnit.MONTHLY,
+      pricePence: 165000,
+      bedrooms: 0,
+      bathrooms: 1,
+      amenitiesJson: JSON.stringify(["Lift", "Bike storage"]),
+      status: PropertyStatus.DRAFT,
+      images: {
+        create: [
+          {
+            url: "/images/properties/islington-flat.jpg",
+            alt: "Compact studio living space used for draft listing demos",
+            sortOrder: 0,
+            storage: "local",
+          },
+        ],
+      },
+    },
+  });
+
+  await prisma.property.create({
+    data: {
+      managerId: manager.id,
+      categoryId: flats.id,
+      title: "Pending loft above Broadway Market",
+      description:
+        "A loft already submitted for approval so admins can practise listing moderation without creating a new property first.",
+      addressLine1: "22 Broadway Market",
+      city: "London",
+      postcode: "E8 4QJ",
+      neighbourhood: "Hackney",
+      pricingUnit: PricingUnit.NIGHTLY,
+      pricePence: 12000,
+      bedrooms: 1,
+      bathrooms: 1,
+      amenitiesJson: JSON.stringify(["Market views", "Fast Wi-Fi"]),
+      status: PropertyStatus.PENDING_APPROVAL,
+      images: {
+        create: [
+          {
+            url: "/images/properties/hackney-canal.jpg",
+            alt: "Loft interior waiting for admin approval",
+            sortOrder: 0,
+            storage: "local",
+          },
+        ],
+      },
+    },
+  });
+
   // Demo path data: one pending request + one approved rental with invoices.
   await prisma.booking.create({
     data: {
@@ -584,10 +706,10 @@ async function main(): Promise<void> {
       invoices: {
         create: [
           {
-            status: "DUE",
-            periodStart: new Date("2027-01-01T00:00:00.000Z"),
-            periodEnd: new Date("2027-02-01T00:00:00.000Z"),
-            dueDate: new Date("2027-01-01T00:00:00.000Z"),
+            status: "OVERDUE",
+            periodStart: new Date("2025-11-01T00:00:00.000Z"),
+            periodEnd: new Date("2025-12-01T00:00:00.000Z"),
+            dueDate: new Date("2025-11-01T00:00:00.000Z"),
             amountPence: 215000,
           },
           {

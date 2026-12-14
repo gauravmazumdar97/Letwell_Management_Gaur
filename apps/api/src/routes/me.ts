@@ -31,11 +31,47 @@ meRouter.get("/me/dashboard", requireAuth, async (req: AuthedRequest, res, next)
       const rentalCount = await prisma.rental.count({
         where: { tenantId: user.id, status: "ACTIVE" },
       });
-      payload.tenant = { bookingCount, rentalCount };
+      const candidates = await prisma.invoice.findMany({
+        where: {
+          rental: { tenantId: user.id },
+          status: { in: ["DUE", "PARTIALLY_PAID", "OVERDUE"] },
+        },
+        orderBy: { dueDate: "asc" },
+        take: 20,
+        select: {
+          id: true,
+          status: true,
+          dueDate: true,
+          amountPence: true,
+          amountPaidPence: true,
+          rental: { select: { property: { select: { title: true } } } },
+        },
+      });
+      const unpaidInvoice = candidates.find((invoice) => invoice.amountPaidPence < invoice.amountPence) ?? null;
+      const outstandingPence = unpaidInvoice
+        ? Math.max(0, unpaidInvoice.amountPence - unpaidInvoice.amountPaidPence)
+        : 0;
+
+      payload.tenant = {
+        bookingCount,
+        rentalCount,
+        nextInvoice: unpaidInvoice
+          ? {
+              id: unpaidInvoice.id,
+              status: unpaidInvoice.status,
+              dueDate: unpaidInvoice.dueDate.toISOString().slice(0, 10),
+              amountPence: unpaidInvoice.amountPence,
+              outstandingPence,
+              propertyTitle: unpaidInvoice.rental.property.title,
+            }
+          : null,
+      };
       (payload.nextActions as string[]).push(
-        rentalCount > 0
-          ? "Review your active rental and invoices"
-          : "Browse homes and request a booking",
+        outstandingPence > 0
+          ? "Pay your next invoice"
+          : rentalCount > 0
+            ? "Review your active rental and invoices"
+            : "Browse homes and request a booking",
       );
     }
 

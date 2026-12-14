@@ -85,13 +85,21 @@ npm run db:reset -w @letwell/api
 
 Deletes and recreates schema data via Prisma migrate reset, then seeds.
 
-### Stripe webhook forwarding (Week 3+)
+### Stripe test payments (Week 4)
+
+1. Add `STRIPE_SECRET_KEY=sk_test_...` to `apps\api\.env`.
+2. Restart the API.
+3. Optional webhook forwarding (preferred when the Stripe CLI is installed):
 
 ```powershell
 stripe listen --forward-to localhost:4000/api/payments/webhook
 ```
 
-Put the printed `whsec_...` value into `STRIPE_WEBHOOK_SECRET`. The webhook route is not implemented until Week 3.
+Put the printed `whsec_...` value into `STRIPE_WEBHOOK_SECRET`.
+
+If the CLI is unavailable, the tenant return page polls `GET /api/payments/checkout-status`, which retrieves the Checkout session and settles a paid session once.
+
+Leave `AUTH_FILE_MODE` unset or `false` for the assessed demo. File-backed accounts are development-only.
 
 ## Seeded accounts
 
@@ -103,21 +111,30 @@ Shared password: `Password123!`
 | `manager.north@letwell.test` | MANAGER | Approved |
 | `tenant.active@letwell.test` | TENANT | Approved |
 | `dual@letwell.test` | TENANT + MANAGER | Approved |
+| `manager.pending@letwell.test` | (none yet) | Pending manager application |
 | `tenant.pending@letwell.test` | TENANT | Pending |
 | `tenant.suspended@letwell.test` | TENANT | Suspended |
 
-## Week 1 API surface
+Seed also includes an **EVENT** listing (Richmond), one **DRAFT** listing, one **PENDING_APPROVAL** listing, a Clerkenwell rental with an **OVERDUE** invoice, and further DUE invoices for Checkout demos.
+
+## Core API surface (Week 4)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/health` | DB connectivity |
+| GET | `/api/health` | DB connectivity + `authFileMode` |
 | POST | `/api/auth/register` | Tenant and/or manager application |
 | POST | `/api/auth/login` | Returns JWT + user + granted roles |
 | GET | `/api/auth/me` | Current user (any status) |
-| GET | `/api/me/dashboard` | Approved users only |
-| GET | `/api/admin/overview` | Admin only |
+| GET | `/api/me/dashboard` | Role-scoped counts + tenant next invoice |
+| GET | `/api/categories` | Active listing categories |
 | GET | `/api/properties` | Public approved listings |
-| GET | `/api/properties/:id` | Public property detail |
+| GET/POST | `/api/manager/properties` | Manager portfolio / create listing |
+| POST | `/api/manager/properties/:id/submit` | Submit draft for approval |
+| POST | `/api/bookings` · approve/reject | Booking lifecycle |
+| GET/POST | `/api/invoices` · checkout | Tenant invoices + Stripe Checkout |
+| POST | `/api/payments/webhook` | Stripe signature + idempotent settle |
+| GET | `/api/earnings` | Gross / fee / net |
+| POST | `/api/maintenance` · assign/status | Repair workflow |
 
 Example login:
 
@@ -135,18 +152,24 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/api/auth/login -Conten
 | `npm run db:seed` | Seed demo data |
 | `npm run db:reset` | Destructive reset |
 | `npm run typecheck` | Typecheck API + web |
+| `npm run lint` | Same as typecheck for this repo |
 | `npm run test` | API unit checks |
+| `npm run build` | Build API + web |
 
 ## Documentation
 
-- `docs/REPOSITORY_ASSESSMENT.md` - verified inventory and gaps
-- `docs/BUILD_PLAN.md` - six-week ownership plan
+- `docs/WEEK4_ACCEPTANCE.md` - final acceptance matrix
+- `docs/WEEK4_DEMO_SCRIPT.md` - teammate rehearsal script
+- `docs/WEEK4_CONTRACTS.md` - Week 4 API notes
+- `docs/FOUR_MEMBERS_IMPLEMENTATION.md` - role ownership
+- `docs/BUILD_PLAN.md` - six-week plan
 - `docs/ARCHITECTURE.md` - ER and auth notes
-- `docs/PRODUCT_NOTES.md` - public journey / research notes (Week 1)
 - `apps/web/public/images/USAGE.md` - asset rights
 
-## Known limitations (Week 1)
+## Known limitations
 
 - MySQL must be running and `DATABASE_URL` must use the correct root password before migrate/seed succeed.
-- Booking approval, Stripe, Cloudinary, Swagger and maintenance write APIs are later milestones.
+- Live Stripe Checkout needs a test secret key. Without it, payment scenarios stay open in `docs/WEEK4_ACCEPTANCE.md`.
+- Listing photos for the assessed demo use local `/images/properties/...` paths (Cloudinary env vars are optional and unused by default).
+- OpenAPI/Swagger UI is not shipped; contracts live in `docs/WEEK*_CONTRACTS.md`.
 - The archived Next.js app is reference-only and is not the active runtime.

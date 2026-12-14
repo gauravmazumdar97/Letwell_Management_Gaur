@@ -34,6 +34,8 @@ export function AdminModerationPage() {
     queryFn: () => api<{ items: ManagerProperty[] }>("/api/manager/properties"),
   });
 
+  const [reminderNote, setReminderNote] = useState<string | null>(null);
+
   const actionMutation = useMutation({
     mutationFn: async (input: { path: string }) => api(input.path, { method: "POST", body: "{}" }),
     onSuccess: async () => {
@@ -42,10 +44,30 @@ export function AdminModerationPage() {
         queryClient.invalidateQueries({ queryKey: ["admin-manager-apps"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-properties"] }),
         queryClient.invalidateQueries({ queryKey: ["properties"] }),
+        queryClient.invalidateQueries({ queryKey: ["me-dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-overview"] }),
       ]);
     },
     onError: (err) => {
       setError(err instanceof ApiError ? err.message : "Action failed");
+    },
+  });
+
+  const reminderMutation = useMutation({
+    mutationFn: () =>
+      api<{ created: number; skipped: number; scanned: number }>("/api/invoices/reminders/overdue", {
+        method: "POST",
+        body: "{}",
+      }),
+    onSuccess: (result) => {
+      setError(null);
+      setReminderNote(
+        `Overdue reminders · scanned ${result.scanned}, created ${result.created}, skipped ${result.skipped}`,
+      );
+    },
+    onError: (err) => {
+      setReminderNote(null);
+      setError(err instanceof ApiError ? err.message : "Reminder generation failed");
     },
   });
 
@@ -84,6 +106,25 @@ export function AdminModerationPage() {
               {error}
             </p>
           ) : null}
+          {reminderNote ? (
+            <p className="mt-4 text-sm text-teal-900" role="status">
+              {reminderNote}
+            </p>
+          ) : null}
+          <div className="mt-6">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={reminderMutation.isPending}
+              onClick={() => reminderMutation.mutate()}
+            >
+              Generate overdue invoice reminders
+            </Button>
+            <p className="mt-2 text-xs text-ink/50">
+              Safe to run twice: eligible invoices get one reminder each.
+            </p>
+          </div>
         </section>
 
         <section>

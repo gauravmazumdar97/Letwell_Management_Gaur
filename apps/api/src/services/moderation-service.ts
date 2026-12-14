@@ -1,17 +1,24 @@
 import type { Prisma } from "@prisma/client";
+import type { z } from "zod";
 import { HttpError } from "../lib/errors.js";
 import { prisma } from "../lib/prisma.js";
 import type { AuthUser } from "../middleware/auth.js";
+import type { addPropertyImagesSchema, createPropertySchema } from "../validation/moderation.js";
 
 const propertySelect = {
   id: true,
   title: true,
+  description: true,
   status: true,
   neighbourhood: true,
   city: true,
+  postcode: true,
   pricingUnit: true,
   pricePence: true,
+  bedrooms: true,
+  bathrooms: true,
   managerId: true,
+  categoryId: true,
   rejectionReason: true,
   suspensionReason: true,
   approvedAt: true,
@@ -19,7 +26,6 @@ const propertySelect = {
   images: {
     select: { id: true, url: true, alt: true, sortOrder: true },
     orderBy: { sortOrder: "asc" as const },
-    take: 1,
   },
 } satisfies Prisma.PropertySelect;
 
@@ -35,16 +41,122 @@ export async function listManagerProperties(user: AuthUser) {
   return { items };
 }
 
+export async function listCategories() {
+  const items = await prisma.category.findMany({
+    where: { active: true },
+    select: { id: true, name: true, slug: true, description: true },
+    orderBy: { name: "asc" },
+  });
+  return { items };
+}
+
+export async function createManagerProperty(
+  user: AuthUser,
+  input: z.infer<typeof createPropertySchema>,
+) {
+  if (!user.roles.includes("MANAGER")) {
+    throw new HttpError(403, "Only managers can create listings");
+  }
+  if (user.status !== "APPROVED") {
+    throw new HttpError(403, "Manager account must be approved before creating listings");
+  }
+
+  let categoryId = input.categoryId ?? null;
+  if (!categoryId && input.categorySlug) {
+    const category = await prisma.category.findUnique({ where: { slug: input.categorySlug } });
+    if (!category || !category.active) {
+      throw new HttpError(400, "Unknown or inactive category");
+    }
+    categoryId = category.id;
+  }
+
+  const property = await prisma.property.create({
+    data: {
+      managerId: user.id,
+      categoryId,
+      title: input.title,
+      description: input.description,
+      addressLine1: input.addressLine1,
+      addressLine2: input.addressLine2,
+      city: input.city,
+      postcode: input.postcode,
+      neighbourhood: input.neighbourhood,
+      country: input.country ?? "United Kingdom",
+      pricingUnit: input.pricingUnit,
+      pricePence: input.pricePence,
+      bedrooms: input.bedrooms,
+      bathrooms: input.bathrooms,
+      maxGuests: input.maxGuests,
+      amenitiesJson: JSON.stringify(input.amenities),
+      status: input.submitForApproval ? "PENDING_APPROVAL" : "DRAFT",
+      images: {
+        create: input.images.map((image, index) => ({
+          url: image.url,
+          alt: image.alt,
+          sortOrder: image.sortOrder ?? index,
+          storage: image.url.startsWith("/images/") ? "local" : "remote",
+        })),
+      },
+    },
+    select: propertySelect,
+  });
+
+  return { property };
+}
+
+export async function addManagerPropertyImages(
+  user: AuthUser,
+  propertyId: string,
+  input: z.infer<typeof addPropertyImagesSchema>,
+) {
+  if (!user.roles.includes("MANAGER")) {
+    throw new HttpError(403, "Only managers can add listing photos");
+  }
+  const property = await prisma.property.findUnique({
+    where: { id: propertyId },
+    include: { images: { select: { sortOrder: true }, orderBy: { sortOrder: "desc" }, take: 1 } },
+  });
+  if (!property || property.managerId !== user.id) {
+    throw new HttpError(404, "Property not found");
+  }
+  if (property.status === "SUSPENDED") {
+    throw new HttpError(409, "Cannot add photos to a suspended listing");
+  }
+
+  const startOrder = (property.images[0]?.sortOrder ?? -1) + 1;
+  await prisma.propertyImage.createMany({
+    data: input.images.map((image, index) => ({
+      propertyId: property.id,
+      url: image.url,
+      alt: image.alt,
+      sortOrder: image.sortOrder ?? startOrder + index,
+      storage: image.url.startsWith("/images/") ? "local" : "remote",
+    })),
+  });
+
+  const updated = await prisma.property.findUniqueOrThrow({
+    where: { id: property.id },
+    select: propertySelect,
+  });
+  return { property: updated };
+}
+
 export async function submitPropertyForApproval(user: AuthUser, propertyId: string) {
   if (!user.roles.includes("MANAGER")) {
     throw new HttpError(403, "Only managers can submit listings");
   }
-  const property = await prisma.property.findUnique({ where: { id: propertyId } });
+  const property = await prisma.property.findUnique({
+    where: { id: propertyId },
+    include: { images: { select: { id: true }, take: 1 } },
+  });
   if (!property || property.managerId !== user.id) {
     throw new HttpError(404, "Property not found");
   }
   if (property.status !== "DRAFT" && property.status !== "REJECTED") {
     throw new HttpError(409, `Property cannot be submitted from status ${property.status}`);
+  }
+  if (property.images.length === 0) {
+    throw new HttpError(400, "Add at least one photo before submitting for approval");
   }
   const updated = await prisma.property.update({
     where: { id: property.id },
@@ -225,33 +337,53 @@ export async function rejectManagerApplication(
   if (!user.roles.includes("ADMIN")) {
     throw new HttpError(403, "Only admins can reject manager applications");
   }
-  const application = await prisma.managerApplication.findUnique({
-    where: { id: applicationId },
+
+  const result = await prisma.$transaction(async (tx) => {
+    const application = await tx.managerApplication.findUnique({
+      where: { id: applicationId },
+      include: { user: { include: { roles: true } } },
+    });
+    if (!application) {
+      throw new HttpError(404, "Manager application not found");
+    }
+    if (application.status !== "PENDING") {
+      throw new HttpError(409, `Application cannot be rejected from status ${application.status}`);
+    }
+
+    const updated = await tx.managerApplication.update({
+      where: { id: application.id },
+      data: {
+        status: "REJECTED",
+        reviewedAt: new Date(),
+        reviewedById: user.id,
+        reviewNote: input.decisionNote?.trim() || null,
+      },
+      include: { user: { select: { id: true, name: true, email: true, status: true } } },
+    });
+
+    // Manager-only applicants stay PENDING until approval; rejection locks the account.
+    // Existing approved tenants who also applied keep APPROVED tenant access.
+    const hasTenantRole = application.user.roles.some((role) => role.role === "TENANT");
+    if (application.user.status === "PENDING" && !hasTenantRole) {
+      const rejectedUser = await tx.user.update({
+        where: { id: application.userId },
+        data: { status: "REJECTED" },
+        select: { id: true, name: true, email: true, status: true },
+      });
+      return { ...updated, user: rejectedUser };
+    }
+
+    return updated;
   });
-  if (!application) {
-    throw new HttpError(404, "Manager application not found");
-  }
-  if (application.status !== "PENDING") {
-    throw new HttpError(409, `Application cannot be rejected from status ${application.status}`);
-  }
-  const updated = await prisma.managerApplication.update({
-    where: { id: application.id },
-    data: {
-      status: "REJECTED",
-      reviewedAt: new Date(),
-      reviewedById: user.id,
-      reviewNote: input.decisionNote?.trim() || null,
-    },
-    include: { user: { select: { id: true, name: true, email: true, status: true } } },
-  });
+
   return {
     application: {
-      id: updated.id,
-      status: updated.status,
-      message: updated.message,
-      reviewNote: updated.reviewNote,
-      reviewedAt: updated.reviewedAt?.toISOString() ?? null,
-      user: updated.user,
+      id: result.id,
+      status: result.status,
+      message: result.message,
+      reviewNote: result.reviewNote,
+      reviewedAt: result.reviewedAt?.toISOString() ?? null,
+      user: result.user,
     },
   };
 }
