@@ -2,106 +2,27 @@
 
 Professional rental property management platform for fictional UK lettings.
 
-**Active stack:** Express 5 API + Prisma/MySQL + Vite React frontend.  
-**Archived prototype:** `archive/nextjs-sqlite-letwell/` (earlier Next.js + SQLite Week 1).
+**Active mode:** static Vite React frontend. All demo data is seeded from in-app files and persisted in browser `localStorage`. No MySQL, Express, or backend process is required for normal use.
 
-Read `docs/REPOSITORY_ASSESSMENT.md` for the verified inventory of what existed before the Express migration.
+**Optional legacy API:** `apps/api` (Express + Prisma/MySQL) remains in the repo for reference. Only use it if you set `VITE_USE_LIVE_API=true` and run the API separately.
 
 ## Requirements
 
 - Node.js 20+
 - npm 10+
-- MySQL 8+ (local) - Windows service name is often `MySQL80`
-- Stripe CLI (Week 3+ for webhooks)
 
-## PowerShell setup
-
-### 1. Start MySQL and create the database
-
-If MySQL is already installed:
-
-```powershell
-Start-Service MySQL80
-```
-
-Create the database (adjust the mysql path and root password to match your install):
-
-```powershell
-& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p -e "CREATE DATABASE IF NOT EXISTS letwell CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-```
-
-If MySQL is not installed:
-
-```powershell
-winget install Oracle.MySQL --accept-package-agreements --accept-source-agreements
-```
-
-### 2. Configure environment
-
-```powershell
-Copy-Item apps\api\.env.example apps\api\.env
-```
-
-Edit `apps\api\.env` and set your MySQL password in `DATABASE_URL`, for example:
-
-```text
-DATABASE_URL=mysql://root:YOUR_PASSWORD@localhost:3306/letwell
-```
-
-Required API variables:
-
-| Name | Purpose |
-|---|---|
-| `DATABASE_URL` | MySQL connection string |
-| `JWT_SECRET` | Signing secret for access tokens |
-| `PORT` | API port (default `4000`) |
-| `CORS_ORIGIN` | Frontend origin (default `http://localhost:5173`) |
-
-### 3. Install, migrate, seed, run
+## Quick start (static frontend)
 
 ```powershell
 npm install
-npm run db:migrate -w @letwell/api
-npm run db:seed -w @letwell/api
-npm run dev:api
-```
-
-In a second terminal:
-
-```powershell
 npm run dev:web
 ```
 
-Local URLs:
+Open http://localhost:5173
 
-- Web: http://localhost:5173
-- API health: http://localhost:4000/api/health
+Login, registration, forgot password, bookings, invoices (simulated checkout), maintenance, and admin moderation all run against the in-browser store.
 
-### Destructive database reset
-
-```powershell
-npm run db:reset -w @letwell/api
-```
-
-Deletes and recreates schema data via Prisma migrate reset, then seeds.
-
-### Stripe test payments (Week 4)
-
-1. Add `STRIPE_SECRET_KEY=sk_test_...` to `apps\api\.env`.
-2. Restart the API.
-3. Optional webhook forwarding (preferred when the Stripe CLI is installed):
-
-```powershell
-stripe listen --forward-to localhost:4000/api/payments/webhook
-```
-
-Put the printed `whsec_...` value into `STRIPE_WEBHOOK_SECRET`.
-
-If the CLI is unavailable, the tenant return page polls `GET /api/payments/checkout-status`, which retrieves the Checkout session and settles a paid session once.
-
-Leave `AUTH_FILE_MODE` unset or `false` for the assessed demo. File-backed accounts are development-only.
-
-## Seeded accounts
+### Seeded accounts
 
 Shared password: `Password123!`
 
@@ -115,61 +36,48 @@ Shared password: `Password123!`
 | `tenant.pending@letwell.test` | TENANT | Pending |
 | `tenant.suspended@letwell.test` | TENANT | Suspended |
 
-Seed also includes an **EVENT** listing (Richmond), one **DRAFT** listing, one **PENDING_APPROVAL** listing, a Clerkenwell rental with an **OVERDUE** invoice, and further DUE invoices for Checkout demos.
+Use **Reset demo data** in the site footer to restore the seed and clear the current session.
 
-## Core API surface (Week 4)
+### How storage works
 
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/api/health` | DB connectivity + `authFileMode` |
-| POST | `/api/auth/register` | Tenant and/or manager application |
-| POST | `/api/auth/login` | Returns JWT + user + granted roles |
-| GET | `/api/auth/me` | Current user (any status) |
-| GET | `/api/me/dashboard` | Role-scoped counts + tenant next invoice |
-| GET | `/api/categories` | Active listing categories |
-| GET | `/api/properties` | Public approved listings |
-| GET/POST | `/api/manager/properties` | Manager portfolio / create listing |
-| POST | `/api/manager/properties/:id/submit` | Submit draft for approval |
-| POST | `/api/bookings` · approve/reject | Booking lifecycle |
-| GET/POST | `/api/invoices` · checkout | Tenant invoices + Stripe Checkout |
-| POST | `/api/payments/webhook` | Stripe signature + idempotent settle |
-| GET | `/api/earnings` | Gross / fee / net |
-| POST | `/api/maintenance` · assign/status | Repair workflow |
+- Seed: `apps/web/src/data/seed-data.ts`
+- Runtime store: `apps/web/src/data/store.ts` (`localStorage` key `letwell_static_db_v1`)
+- Local router: `apps/web/src/lib/local-api.ts` (same `/api/*` paths the UI already calls)
+- Auth + tokens stay client-side (`local:{userId}`)
 
-Example login:
-
-```powershell
-Invoke-RestMethod -Method Post -Uri http://localhost:4000/api/auth/login -ContentType "application/json" -Body '{"email":"admin@letwell.test","password":"Password123!"}'
-```
+Checkout is simulated: paying an invoice creates a local session and settles after a short poll, so the UI still feels like a live payment flow.
 
 ## Scripts
 
 | Command | Purpose |
 |---|---|
-| `npm run dev:api` | API on :4000 |
-| `npm run dev:web` | Web on :5173 |
-| `npm run db:migrate` | Prisma migrate |
-| `npm run db:seed` | Seed demo data |
-| `npm run db:reset` | Destructive reset |
-| `npm run typecheck` | Typecheck API + web |
-| `npm run lint` | Same as typecheck for this repo |
-| `npm run test` | API unit checks |
-| `npm run build` | Build API + web |
+| `npm run dev:web` | Static web app on :5173 |
+| `npm run typecheck -w @letwell/web` | Typecheck the frontend |
+| `npm run build -w @letwell/web` | Production build of the frontend |
+| `npm run preview -w @letwell/web` | Preview the production build |
+
+Root `dev` / `dev:api` / `db:*` scripts still target the optional Express API workspace.
+
+## Optional live API (not required)
+
+Only if you intentionally want MySQL again:
+
+1. Configure `apps/api/.env` with `DATABASE_URL` and `JWT_SECRET`
+2. Run migrate/seed against MySQL
+3. Start `npm run dev:api`
+4. Start the web app with `VITE_USE_LIVE_API=true` (and usually `VITE_API_URL=http://localhost:4000`)
+
+Without that flag, the web app ignores the backend.
 
 ## Documentation
 
-- `docs/WEEK4_ACCEPTANCE.md` - final acceptance matrix
-- `docs/WEEK4_DEMO_SCRIPT.md` - teammate rehearsal script
-- `docs/WEEK4_CONTRACTS.md` - Week 4 API notes
-- `docs/FOUR_MEMBERS_IMPLEMENTATION.md` - role ownership
-- `docs/BUILD_PLAN.md` - six-week plan
-- `docs/ARCHITECTURE.md` - ER and auth notes
+- `docs/WEEK4_ACCEPTANCE.md` - acceptance matrix
+- `docs/WEEK4_TEAM_DEMO.md` - demo notes
+- `docs/ARCHITECTURE.md` - domain notes
 - `apps/web/public/images/USAGE.md` - asset rights
 
 ## Known limitations
 
-- MySQL must be running and `DATABASE_URL` must use the correct root password before migrate/seed succeed.
-- Live Stripe Checkout needs a test secret key. Without it, payment scenarios stay open in `docs/WEEK4_ACCEPTANCE.md`.
-- Listing photos for the assessed demo use local `/images/properties/...` paths (Cloudinary env vars are optional and unused by default).
-- OpenAPI/Swagger UI is not shipped; contracts live in `docs/WEEK*_CONTRACTS.md`.
-- The archived Next.js app is reference-only and is not the active runtime.
+- Data is per-browser. Clearing site data removes registrations and demo edits until you reset/reseed.
+- Simulated payments do not talk to Stripe.
+- The archived Next.js app under `archive/` is reference-only.

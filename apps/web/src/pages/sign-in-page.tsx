@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { authErrorMessage, useAuth } from "@/auth/auth-context";
+import { DEMO_ACCOUNTS, DEMO_PASSWORD } from "@/auth/demo-credentials";
 import type { AuthUser, Role } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,7 @@ export function SignInPage() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -64,6 +66,10 @@ export function SignInPage() {
   return (
     <main className="mx-auto flex min-h-[70vh] max-w-md flex-col justify-center px-4 py-12">
       <h1 className="font-serif text-4xl text-ink">Sign in</h1>
+      <p className="mt-2 text-sm text-ink/65">
+        Demo accounts use password <span className="font-medium text-ink">{DEMO_PASSWORD}</span>. Data
+        stays in this browser.
+      </p>
 
       <form
         onSubmit={handleSubmit(onSubmit)}
@@ -86,10 +92,31 @@ export function SignInPage() {
           {isSubmitting ? "Signing in..." : "Sign in"}
         </Button>
       </form>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {DEMO_ACCOUNTS.map((account) => (
+          <button
+            key={account.email}
+            type="button"
+            className="rounded-full border border-ink/15 bg-white px-3 py-1 text-xs text-ink/80 hover:border-teal-700 hover:text-teal-900"
+            onClick={() => {
+              setValue("email", account.email);
+              setValue("password", account.password);
+            }}
+          >
+            Fill {account.label}
+          </button>
+        ))}
+      </div>
+
       <p className="mt-6 text-sm text-ink/60">
         New here?{" "}
         <Link to="/register" className="font-medium text-teal-800 hover:underline">
           Register
+        </Link>
+        {" · "}
+        <Link to="/forgot-password" className="font-medium text-teal-800 hover:underline">
+          Forgot password
         </Link>
       </p>
     </main>

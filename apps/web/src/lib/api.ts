@@ -1,77 +1,28 @@
-import { mockGetProperty, mockListProperties } from "@/lib/mock-properties";
+import { localApi } from "@/lib/local-api";
+import {
+  ApiError,
+  getActiveRole,
+  getToken,
+  setActiveRole,
+  setToken,
+  type AuthUser,
+  type Role,
+} from "@/lib/session";
 
-const API_BASE = import.meta.env.VITE_API_URL ?? "";
+export { ApiError, getActiveRole, setActiveRole, setToken, type AuthUser, type Role };
 
-/** Mock listings only when explicitly forced. Local/demo always hit the live API. */
-export const USE_MOCK_API = import.meta.env.VITE_USE_MOCK === "true";
-
-export type Role = "TENANT" | "MANAGER" | "ADMIN";
-export type AccountStatus = "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
-
-export type AuthUser = {
-  id: string;
-  email: string;
-  name: string;
-  status: AccountStatus;
-  roles: Role[];
-  authSource?: "mysql" | "file";
-};
-
-export class ApiError extends Error {
-  status: number;
-  details: unknown;
-
-  constructor(status: number, message: string, details?: unknown) {
-    super(message);
-    this.status = status;
-    this.details = details;
-  }
-}
-
-function getToken(): string | null {
-  return localStorage.getItem("letwell_token");
-}
-
-export function setToken(token: string | null): void {
-  if (token) localStorage.setItem("letwell_token", token);
-  else localStorage.removeItem("letwell_token");
-}
-
-export function getActiveRole(): Role | null {
-  return (localStorage.getItem("letwell_active_role") as Role | null) ?? null;
-}
-
-export function setActiveRole(role: Role | null): void {
-  if (role) localStorage.setItem("letwell_active_role", role);
-  else localStorage.removeItem("letwell_active_role");
-}
-
-async function mockApi<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const method = (init.method ?? "GET").toUpperCase();
-  if (method !== "GET") {
-    throw new ApiError(501, "This action needs the live API");
-  }
-
-  const pathOnly = path.split("?")[0];
-  if (pathOnly === "/api/properties") {
-    return mockListProperties(path) as T;
-  }
-
-  const detailMatch = pathOnly.match(/^\/api\/properties\/([^/]+)$/);
-  if (detailMatch) {
-    const property = mockGetProperty(decodeURIComponent(detailMatch[1]));
-    if (!property) throw new ApiError(404, "Property not found");
-    return property as T;
-  }
-
-  throw new ApiError(404, "Not found in demo data");
-}
+/**
+ * Static frontend mode: all data lives in browser localStorage (seeded from in-app files).
+ * No Express/MySQL required. Set VITE_USE_LIVE_API=true only if you intentionally reconnect a backend.
+ */
+export const USE_STATIC_STORE = import.meta.env.VITE_USE_LIVE_API !== "true";
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  if (USE_MOCK_API) {
-    return mockApi<T>(path, init);
+  if (USE_STATIC_STORE) {
+    return localApi<T>(path, init);
   }
 
+  const API_BASE = import.meta.env.VITE_API_URL ?? "";
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body) {
     headers.set("Content-Type", "application/json");

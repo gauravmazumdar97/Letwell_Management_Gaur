@@ -8,6 +8,7 @@ import { SearchPage } from "@/pages/search-page";
 import { PropertyDetailPage } from "@/pages/property-detail-page";
 import { SignInPage } from "@/pages/sign-in-page";
 import { RegisterPage } from "@/pages/register-page";
+import { ForgotPasswordPage } from "@/pages/forgot-password-page";
 import { AccountStatusPage } from "@/pages/account-status-page";
 import { WorkspacePage } from "@/pages/workspace-page";
 import { TenantBookingsPage } from "@/pages/tenant-bookings-page";
@@ -94,6 +95,7 @@ export default function App() {
         <Route element={<GuestOnly />}>
           <Route path="/sign-in" element={<SignInPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Route>
 
         <Route element={<RequireAuth />}>
