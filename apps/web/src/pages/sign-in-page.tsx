@@ -74,12 +74,12 @@ export function SignInPage() {
           {isSubmitting ? "Signing in..." : "Sign in"}
         </Button>
       </form>
-      <p className="mt-6 text-sm text-ink/60">
+      {/* <p className="mt-6 text-sm text-ink/60">
         New here?{" "}
         <Link to="/register" className="font-medium text-teal-800 hover:underline">
           Register
         </Link>
-      </p>
+      </p> */}
     </main>
   );
 }

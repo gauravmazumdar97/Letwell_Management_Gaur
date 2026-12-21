@@ -1,4 +1,4 @@
-import Link from "next/link";
+// import Link from "next/link";
 import { SignInForm } from "@/components/auth/sign-in-form";
 
 export default function SignInPage() {
@@ -11,12 +11,12 @@ export default function SignInPage() {
       <div className="mt-8">
         <SignInForm />
       </div>
-      <p className="mt-6 text-sm text-ink-900/60">
+      {/* <p className="mt-6 text-sm text-ink-900/60">
         New here?{" "}
         <Link href="/register" className="font-medium text-teal-800 hover:underline">
           Register
         </Link>
-      </p>
+      </p> */}
     </main>
   );
 }
